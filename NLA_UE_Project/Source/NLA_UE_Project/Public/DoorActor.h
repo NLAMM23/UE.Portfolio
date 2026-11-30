@@ -52,7 +52,7 @@ private:
 	FVector TargetLocation;
 
 	UPROPERTY(EditAnywhere, Category = "Door Settings")
-	FVector OpenOffset = FVector(0.f, 0.f, 150.f);
+	FVector OpenOffset = FVector(0.f, 0.f, -150.f);
 
 	UPROPERTY(EditAnywhere, Category = "Door Settings")
 	float MoveSpeed = 3.0f;

@@ -4,6 +4,8 @@
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
+#include "GameFramework/PlayerController.h"
+#include "InteractHUD.h"
 
 AInteractSwitchAC::AInteractSwitchAC()
 {

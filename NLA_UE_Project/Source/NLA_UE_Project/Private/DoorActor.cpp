@@ -80,6 +80,12 @@ void ADoorActor::ShowCamera()
 		return;
 	}
 
+	// Player ၏ Input ကို ခေတ္တပိတ်ခြင်း
+	if (APawn* Pawn = PC->GetPawn())
+	{
+		Pawn->DisableInput(PC);
+	}
+
 	PC->SetViewTargetWithBlend(TargetCamera, 1.5f);
 
 	TWeakObjectPtr<APlayerController> WeakPC(PC);
@@ -88,9 +94,13 @@ void ADoorActor::ShowCamera()
 		{
 			if (WeakPC.IsValid())
 			{
-				if (APawn* Pawn = WeakPC->GetPawn())
+				APlayerController* ValidPC = WeakPC.Get();
+
+				if (APawn* Pawn = ValidPC->GetPawn())
 				{
-					WeakPC->SetViewTargetWithBlend(Pawn, 1.0f);
+					ValidPC->SetViewTargetWithBlend(Pawn, 1.0f);
+					// Input ကို ပြန်ဖွင့်ပေးခြင်း
+					Pawn->EnableInput(ValidPC);
 				}
 			}
 		}, CameraHoldTime, false);

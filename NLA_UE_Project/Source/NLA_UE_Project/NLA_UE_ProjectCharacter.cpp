@@ -11,24 +11,25 @@
 #include "NLA_UE_Project.h"
 #include "InteractInterface.h"
 #include "InteractHUD.h"
+#include "PickupActor.h"
 #include "GameFramework/PlayerController.h"
+#include "PhysicsEngine/PhysicsHandleComponent.h"
 #include "InputCoreTypes.h"
 #include "Engine/World.h"
 
 ANLA_UE_ProjectCharacter::ANLA_UE_ProjectCharacter()
 {
-	// Set size for collision capsule
+	// Capsule Collision အရွယ်အစား သတ်မှတ်ခြင်း
 	GetCapsuleComponent()->InitCapsuleSize(55.f, 96.0f);
 
-	// Create the first person mesh that will be viewed only by this character's owner
+	// First-person Mesh ဖန်တီးခြင်း
 	FirstPersonMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("First Person Mesh"));
-
 	FirstPersonMesh->SetupAttachment(GetMesh());
 	FirstPersonMesh->SetOnlyOwnerSee(true);
 	FirstPersonMesh->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::FirstPerson;
 	FirstPersonMesh->SetCollisionProfileName(FName("NoCollision"));
 
-	// Create the Camera Component	
+	// First-person Camera ဖန်တီးခြင်း
 	FirstPersonCameraComponent = CreateDefaultSubobject<UCameraComponent>(TEXT("First Person Camera"));
 	FirstPersonCameraComponent->SetupAttachment(FirstPersonMesh, FName("head"));
 	FirstPersonCameraComponent->SetRelativeLocationAndRotation(FVector(-2.8f, 5.89f, 0.0f), FRotator(0.0f, 90.0f, -90.0f));
@@ -38,17 +39,16 @@ ANLA_UE_ProjectCharacter::ANLA_UE_ProjectCharacter()
 	FirstPersonCameraComponent->FirstPersonFieldOfView = 70.0f;
 	FirstPersonCameraComponent->FirstPersonScale = 0.6f;
 
-	// configure the character comps
+	// World-space Mesh နှင့် Capsule ညှိခြင်း
 	GetMesh()->SetOwnerNoSee(true);
 	GetMesh()->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::WorldSpaceRepresentation;
-
 	GetCapsuleComponent()->SetCapsuleSize(34.0f, 96.0f);
 
-	// Configure character movement
+	// လေထဲကျနေစဉ် နှေးကွေးမှုနှင့် လေထဲ ထိန်းချုပ်မှု သတ်မှတ်ခြင်း
 	GetCharacterMovement()->BrakingDecelerationFalling = 1500.0f;
 	GetCharacterMovement()->AirControl = 0.5f;
 
-	// Physics Handle Component
+	// Physics Handle Component ဖန်တီးခြင်း
 	PhysicsHandleComp = CreateDefaultSubobject<UPhysicsHandleComponent>(TEXT("PhysicsHandleComp"));
 }
 
@@ -56,54 +56,60 @@ void ANLA_UE_ProjectCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// HUD class
+	// Local Player Controller တွင် InteractHUD သတ်မှတ်ပြီး ဂိမ်းစချိန် Banner ပြသခြင်း
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
 		if (PC->IsLocalController())
 		{
 			PC->ClientSetHUD(AInteractHUD::StaticClass());
+
+			if (AInteractHUD* HUD = Cast<AInteractHUD>(PC->GetHUD()))
+			{
+				HUD->ShowBannerMessage(TEXT("部屋から脱出せよ！"), 3.0f);
+			}
 		}
 	}
 }
 
 void ANLA_UE_ProjectCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
-	// Set up action bindings
 	if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent))
 	{
-		// Jumping
+		// ခုန်ရန် Action Binding
 		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Started, this, &ANLA_UE_ProjectCharacter::DoJumpStart);
 		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Completed, this, &ANLA_UE_ProjectCharacter::DoJumpEnd);
 
-		// Moving
+		// ရွေ့လျားရန် Action Binding
 		EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Triggered, this, &ANLA_UE_ProjectCharacter::MoveInput);
 
-		// Looking/Aiming
+		// ကြည့်ရှုရန် Action Binding
 		EnhancedInputComponent->BindAction(LookAction, ETriggerEvent::Triggered, this, &ANLA_UE_ProjectCharacter::LookInput);
 		EnhancedInputComponent->BindAction(MouseLookAction, ETriggerEvent::Triggered, this, &ANLA_UE_ProjectCharacter::LookInput);
 
-		// Grab Action (ပစ္စည်းကိုင်ရန်/ချရန်)
+		// Physics Object ကိုင်ဆောင်ရန် / လွှတ်ချရန် Action Binding
 		EnhancedInputComponent->BindAction(GrabAction, ETriggerEvent::Started, this, &ANLA_UE_ProjectCharacter::GrabObject);
 
-		// Interact (E ခလုတ်)
-		// Enhanced Input ၏ BindKey က ပိတ်ထားသောကြောင့် Parent (UInputComponent) BindKey ကို သုံးသည်
+		// E ခလုတ်ဖြင့် Interact လုပ်ရန် Key Binding
 		PlayerInputComponent->BindKey(EKeys::E, IE_Pressed, this, &ANLA_UE_ProjectCharacter::Interact);
+
+		// Q ခလုတ်ဖြင့် Pick Up လုပ်ရန် Key Binding
+		PlayerInputComponent->BindKey(EKeys::Q, IE_Pressed, this, &ANLA_UE_ProjectCharacter::OnPickupKeyPressed);
 	}
 	else
 	{
-		UE_LOG(LogNLA_UE_Project, Error, TEXT("'%s' Failed to find an Enhanced Input Component! This template is built to use the Enhanced Input system. If you intend to use the legacy system, then you will need to update this C++ file."), *GetNameSafe(this));
+		UE_LOG(LogNLA_UE_Project, Error, TEXT("'%s' Failed to find an Enhanced Input Component!"), *GetNameSafe(this));
 	}
 }
 
 void ANLA_UE_ProjectCharacter::MoveInput(const FInputActionValue& Value)
 {
-	FVector2D MovementVector = Value.Get<FVector2D>();
+	const FVector2D MovementVector = Value.Get<FVector2D>();
 	DoMove(MovementVector.X, MovementVector.Y);
 }
 
 void ANLA_UE_ProjectCharacter::LookInput(const FInputActionValue& Value)
 {
-	FVector2D LookAxisVector = Value.Get<FVector2D>();
+	const FVector2D LookAxisVector = Value.Get<FVector2D>();
 	DoAim(LookAxisVector.X, LookAxisVector.Y);
 }
 
@@ -137,31 +143,29 @@ void ANLA_UE_ProjectCharacter::DoJumpEnd()
 
 void ANLA_UE_ProjectCharacter::GrabObject()
 {
-	if (!PhysicsHandleComp) return;
+	if (!PhysicsHandleComp)
+	{
+		return;
+	}
 
-	// လက်ရှိ ကိုင်ထားပြီးသား ရှိမရှိ စစ်ဆေးခြင်း
+	// ကိုင်ထားပြီးသား Object ရှိနေလျှင် လွှတ်ချသည်
 	if (PhysicsHandleComp->GetGrabbedComponent())
 	{
 		ReleaseObject();
 		return;
 	}
 
-	// ကင်မရာမှ ရှေ့သို့ Raycast ပစ်ရန် နေရာသတ်မှတ်ခြင်း
-	FVector Start = GetFirstPersonCameraComponent()->GetComponentLocation();
-	FVector ForwardVector = GetFirstPersonCameraComponent()->GetForwardVector();
-	FVector End = Start + (ForwardVector * 300.0f); // အကွာအဝေး unit
+	const FVector Start = GetFirstPersonCameraComponent()->GetComponentLocation();
+	const FVector ForwardVector = GetFirstPersonCameraComponent()->GetForwardVector();
+	const FVector End = Start + (ForwardVector * 300.0f);
 
 	FHitResult HitResult;
 	FCollisionQueryParams Params;
 	Params.AddIgnoredActor(this);
 
-	bool bHit = GetWorld()->LineTraceSingleByChannel(HitResult, Start, End, ECC_PhysicsBody, Params);
-
-	if (bHit)
+	if (GetWorld()->LineTraceSingleByChannel(HitResult, Start, End, ECC_PhysicsBody, Params))
 	{
 		UPrimitiveComponent* HitComponent = HitResult.GetComponent();
-
-		// ထိမိသော ပစ္စည်းတွင် Simulate Physics စစ်ဆေးခြင်း
 		if (HitComponent && HitComponent->IsSimulatingPhysics())
 		{
 			PhysicsHandleComp->GrabComponentAtLocationWithRotation(
@@ -170,6 +174,19 @@ void ANLA_UE_ProjectCharacter::GrabObject()
 				HitResult.ImpactPoint,
 				HitComponent->GetComponentRotation()
 			);
+		}
+	}
+}
+
+void ANLA_UE_ProjectCharacter::OnPickupKeyPressed()
+{
+	// Focus မိနေသော Object သည် APickupActor ဖြစ်ပြီး IInteractInterface ရှိလျှင် Pick Up လုပ်သည်
+	if (FocusedActor.IsValid())
+	{
+		AActor* Target = FocusedActor.Get();
+		if (Cast<APickupActor>(Target) && Target->GetClass()->ImplementsInterface(UInteractInterface::StaticClass()))
+		{
+			IInteractInterface::Execute_Interact(Target, this);
 		}
 	}
 }
@@ -186,14 +203,15 @@ void ANLA_UE_ProjectCharacter::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
-	UpdateInteractFocus(); 
+	// Frame တိုင်း Focus / Grab Prompt ကို Update လုပ်သည်
+	UpdateInteractFocus();
 
-	// ပစ္စည်းကိုင်ထားဆဲ ဖြစ်ပါက တည်နေရာကို ကစားသူရှေ့သို့ ရွှေ့ပေးနေမည်
+	// ကိုင်ထားသော Physics Object ရှိနေလျှင် Camera ရှေ့သို့ လိုက်ရွေ့ပေးသည်
 	if (PhysicsHandleComp && PhysicsHandleComp->GetGrabbedComponent())
 	{
-		FVector Start = GetFirstPersonCameraComponent()->GetComponentLocation();
-		FVector ForwardVector = GetFirstPersonCameraComponent()->GetForwardVector();
-		FVector TargetLocation = Start + (ForwardVector * 200.0f); // ကစားသူရှေ့ အကွာအဝေး unit
+		const FVector Start = GetFirstPersonCameraComponent()->GetComponentLocation();
+		const FVector ForwardVector = GetFirstPersonCameraComponent()->GetForwardVector();
+		const FVector TargetLocation = Start + (ForwardVector * 200.0f);
 
 		PhysicsHandleComp->SetTargetLocationAndRotation(TargetLocation, GetFirstPersonCameraComponent()->GetComponentRotation());
 	}
@@ -209,17 +227,20 @@ void ANLA_UE_ProjectCharacter::UpdateInteractFocus()
 		return;
 	}
 
+	// လက်ရှိ Physics Object ကိုင်ထားဆဲ ဖြစ်ပါက အပေါ်တွင် "離す" နှင့် အောက်ခြေတွင် "[LeftMouseKey]" ပြသည်
+	if (PhysicsHandleComp && PhysicsHandleComp->GetGrabbedComponent())
+	{
+		FocusedActor = PhysicsHandleComp->GetGrabbedComponent()->GetOwner();
+		FocusedText = FText::FromString(TEXT("離す|LeftMouseKey"));
+		return;
+	}
+
 	const FVector Start = GetFirstPersonCameraComponent()->GetComponentLocation();
 	const FVector End = Start + GetFirstPersonCameraComponent()->GetForwardVector() * InteractDistance;
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(InteractTrace), false, this);
 
-	// လက်ထဲ ကိုင်ထားသော ပစ္စည်းက Trace ကို မကာစေရန် ဖယ်ထားသည်
-	if (PhysicsHandleComp && PhysicsHandleComp->GetGrabbedComponent())
-	{
-		Params.AddIgnoredActor(PhysicsHandleComp->GetGrabbedComponent()->GetOwner());
-	}
-
+	// ၁။ Interact / Pick Up Object များကို ဦးစွာ စစ်ဆေးခြင်း
 	FHitResult Hit;
 	if (GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params))
 	{
@@ -229,14 +250,57 @@ void ANLA_UE_ProjectCharacter::UpdateInteractFocus()
 		{
 			FocusedActor = HitActor;
 			FocusedText = IInteractInterface::Execute_GetInteractText(HitActor);
+			return;
+		}
+	}
+
+	// ၂။ Interactable မဟုတ်ပါက Grab လုပ်နိုင်သော Physics Object ရှိမရှိ စစ်ဆေးခြင်း
+	FHitResult PhysicsHit;
+	if (GetWorld()->LineTraceSingleByChannel(PhysicsHit, Start, End, ECC_PhysicsBody, Params))
+	{
+		if (UPrimitiveComponent* HitComp = PhysicsHit.GetComponent())
+		{
+			if (HitComp->IsSimulatingPhysics() && PhysicsHit.GetActor())
+			{
+				FocusedActor = PhysicsHit.GetActor();
+				// အပေါ်တွင် "掴む" နှင့် အောက်ခြေတွင် "[LeftMouseKey]" ပြရန်
+				FocusedText = FText::FromString(TEXT("掴む|LeftMouseKey"));
+			}
 		}
 	}
 }
 
 void ANLA_UE_ProjectCharacter::Interact()
 {
+	// Physics Object ကိုင်ထားချိန် E ခလုတ် နှိပ်မိပါက Interact မလုပ်စေရန် ထိန်းချုပ်သည်
+	if (PhysicsHandleComp && PhysicsHandleComp->GetGrabbedComponent())
+	{
+		return;
+	}
+
+	// E ခလုတ်သည် Pick Up Actor (Q ခလုတ်သီးသန့်) အတွက် မဟုတ်ဘဲ အခြား Interactable Object များအတွက်သာ ဖြစ်သည်
 	if (AActor* Target = FocusedActor.Get())
 	{
-		IInteractInterface::Execute_Interact(Target, this);
+		if (Cast<APickupActor>(Target))
+		{
+			return;
+		}
+
+		if (Target->GetClass()->ImplementsInterface(UInteractInterface::StaticClass()))
+		{
+			IInteractInterface::Execute_Interact(Target, this);
+		}
 	}
+}
+void ANLA_UE_ProjectCharacter::AddToInventory(FName ItemId)
+{
+	if (!ItemId.IsNone())
+	{
+		InventoryItems.Add(ItemId);
+	}
+}
+
+bool ANLA_UE_ProjectCharacter::HasItemInInventory(FName ItemId) const
+{
+	return InventoryItems.Contains(ItemId);
 }
