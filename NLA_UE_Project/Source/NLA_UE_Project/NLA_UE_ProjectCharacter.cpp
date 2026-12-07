@@ -5,6 +5,7 @@
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "EnhancedInputComponent.h"
 #include "InputActionValue.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -12,8 +13,10 @@
 #include "InteractInterface.h"
 #include "InteractHUD.h"
 #include "PickupActor.h"
+#include "CircuitPuzzleActor.h"
 #include "GameFramework/PlayerController.h"
 #include "PhysicsEngine/PhysicsHandleComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "InputCoreTypes.h"
 #include "Engine/World.h"
 
@@ -50,11 +53,30 @@ ANLA_UE_ProjectCharacter::ANLA_UE_ProjectCharacter()
 
 	// Physics Handle Component ဖန်တီးခြင်း
 	PhysicsHandleComp = CreateDefaultSubobject<UPhysicsHandleComponent>(TEXT("PhysicsHandleComp"));
+
+	// Knife Mesh Component (လောလောဆယ် မမြင်ရအောင် ဝှက်ထားသည်)
+	KnifeMeshComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("KnifeMeshComp"));
+	KnifeMeshComp->SetupAttachment(FirstPersonMesh);
+	KnifeMeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	KnifeMeshComp->SetVisibility(false);
 }
 
 void ANLA_UE_ProjectCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// ဂိမ်းစတင်ချိန်တွင် Timer state ကို ရှင်းလင်းပြီး Countdown စတင်သည်
+	bEscapeEnded = false;
+	ActiveCircuitPuzzle = nullptr;
+	if (RemainingEscapeTime < 0.0f)
+	{
+		RemainingEscapeTime = 0.0f;
+	}
+
+	if (KnifeMeshComp)
+	{
+		KnifeMeshComp->SetVisibility(false);
+	}
 
 	// Local Player Controller တွင် InteractHUD သတ်မှတ်ပြီး ဂိမ်းစချိန် Banner ပြသခြင်း
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
@@ -99,16 +121,45 @@ void ANLA_UE_ProjectCharacter::SetupPlayerInputComponent(UInputComponent* Player
 	{
 		UE_LOG(LogNLA_UE_Project, Error, TEXT("'%s' Failed to find an Enhanced Input Component!"), *GetNameSafe(this));
 	}
+
+	// Circuit Puzzle 操作用 Key Bindings
+	PlayerInputComponent->BindKey(EKeys::W, IE_Pressed, this, &ANLA_UE_ProjectCharacter::HandlePuzzleMoveUp);
+	PlayerInputComponent->BindKey(EKeys::Up, IE_Pressed, this, &ANLA_UE_ProjectCharacter::HandlePuzzleMoveUp);
+
+	PlayerInputComponent->BindKey(EKeys::S, IE_Pressed, this, &ANLA_UE_ProjectCharacter::HandlePuzzleMoveDown);
+	PlayerInputComponent->BindKey(EKeys::Down, IE_Pressed, this, &ANLA_UE_ProjectCharacter::HandlePuzzleMoveDown);
+
+	PlayerInputComponent->BindKey(EKeys::A, IE_Pressed, this, &ANLA_UE_ProjectCharacter::HandlePuzzleMoveLeft);
+	PlayerInputComponent->BindKey(EKeys::Left, IE_Pressed, this, &ANLA_UE_ProjectCharacter::HandlePuzzleMoveLeft);
+
+	PlayerInputComponent->BindKey(EKeys::D, IE_Pressed, this, &ANLA_UE_ProjectCharacter::HandlePuzzleMoveRight);
+	PlayerInputComponent->BindKey(EKeys::Right, IE_Pressed, this, &ANLA_UE_ProjectCharacter::HandlePuzzleMoveRight);
+
+	PlayerInputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &ANLA_UE_ProjectCharacter::HandlePuzzleRotate);
+	PlayerInputComponent->BindKey(EKeys::SpaceBar, IE_Pressed, this, &ANLA_UE_ProjectCharacter::HandlePuzzleRotate);
+
+	PlayerInputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &ANLA_UE_ProjectCharacter::HandlePuzzleClose);
+	PlayerInputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ANLA_UE_ProjectCharacter::HandlePuzzleClose);
 }
 
 void ANLA_UE_ProjectCharacter::MoveInput(const FInputActionValue& Value)
 {
+	if (IsInCircuitPuzzle())
+	{
+		return;
+	}
+
 	const FVector2D MovementVector = Value.Get<FVector2D>();
 	DoMove(MovementVector.X, MovementVector.Y);
 }
 
 void ANLA_UE_ProjectCharacter::LookInput(const FInputActionValue& Value)
 {
+	if (IsInCircuitPuzzle())
+	{
+		return;
+	}
+
 	const FVector2D LookAxisVector = Value.Get<FVector2D>();
 	DoAim(LookAxisVector.X, LookAxisVector.Y);
 }
@@ -133,6 +184,11 @@ void ANLA_UE_ProjectCharacter::DoMove(float Right, float Forward)
 
 void ANLA_UE_ProjectCharacter::DoJumpStart()
 {
+	if (IsInCircuitPuzzle())
+	{
+		return;
+	}
+
 	Jump();
 }
 
@@ -143,7 +199,7 @@ void ANLA_UE_ProjectCharacter::DoJumpEnd()
 
 void ANLA_UE_ProjectCharacter::GrabObject()
 {
-	if (!PhysicsHandleComp)
+	if (IsInCircuitPuzzle() || !PhysicsHandleComp)
 	{
 		return;
 	}
@@ -180,6 +236,11 @@ void ANLA_UE_ProjectCharacter::GrabObject()
 
 void ANLA_UE_ProjectCharacter::OnPickupKeyPressed()
 {
+	if (IsInCircuitPuzzle())
+	{
+		return;
+	}
+
 	// Focus မိနေသော Object သည် APickupActor ဖြစ်ပြီး IInteractInterface ရှိလျှင် Pick Up လုပ်သည်
 	if (FocusedActor.IsValid())
 	{
@@ -203,6 +264,9 @@ void ANLA_UE_ProjectCharacter::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
+	// ဂိမ်းစချိန်မှစတင်သော Escape Timer Countdown ကို Update လုပ်သည်
+	UpdateEscapeTimer(DeltaTime);
+
 	// Frame တိုင်း Focus / Grab Prompt ကို Update လုပ်သည်
 	UpdateInteractFocus();
 
@@ -217,12 +281,46 @@ void ANLA_UE_ProjectCharacter::Tick(float DeltaTime)
 	}
 }
 
+void ANLA_UE_ProjectCharacter::UpdateEscapeTimer(float DeltaTime)
+{
+	if (!bUseEscapeTimer || bEscapeEnded)
+	{
+		return;
+	}
+
+	RemainingEscapeTime -= DeltaTime;
+	if (RemainingEscapeTime <= 0.0f)
+	{
+		RemainingEscapeTime = 0.0f;
+		TriggerEscapeFail();
+	}
+}
+
+void ANLA_UE_ProjectCharacter::TriggerEscapeFail()
+{
+	if (bEscapeEnded)
+	{
+		return;
+	}
+	bEscapeEnded = true;
+	ActiveCircuitPuzzle = nullptr;
+
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		DisableInput(PC);
+		if (AInteractHUD* HUD = Cast<AInteractHUD>(PC->GetHUD()))
+		{
+			HUD->ShowBannerMessage(EscapeFailMessage.ToString(), 3.0f);
+		}
+	}
+}
+
 void ANLA_UE_ProjectCharacter::UpdateInteractFocus()
 {
 	FocusedActor = nullptr;
 	FocusedText = FText::GetEmpty();
 
-	if (!IsLocallyControlled() || !GetFirstPersonCameraComponent())
+	if (IsInCircuitPuzzle() || !IsLocallyControlled() || !GetFirstPersonCameraComponent())
 	{
 		return;
 	}
@@ -272,6 +370,13 @@ void ANLA_UE_ProjectCharacter::UpdateInteractFocus()
 
 void ANLA_UE_ProjectCharacter::Interact()
 {
+	// Circuit Puzzle ဖွင့်ထားချိန် E ခလုတ်နှိပ်လျှင် လက်ရှိ Tile ကို လှည့်သည်
+	if (IsInCircuitPuzzle())
+	{
+		HandlePuzzleRotate();
+		return;
+	}
+
 	// Physics Object ကိုင်ထားချိန် E ခလုတ် နှိပ်မိပါက Interact မလုပ်စေရန် ထိန်းချုပ်သည်
 	if (PhysicsHandleComp && PhysicsHandleComp->GetGrabbedComponent())
 	{
@@ -292,6 +397,7 @@ void ANLA_UE_ProjectCharacter::Interact()
 		}
 	}
 }
+
 void ANLA_UE_ProjectCharacter::AddToInventory(FName ItemId)
 {
 	if (!ItemId.IsNone())
@@ -303,4 +409,68 @@ void ANLA_UE_ProjectCharacter::AddToInventory(FName ItemId)
 bool ANLA_UE_ProjectCharacter::HasItemInInventory(FName ItemId) const
 {
 	return InventoryItems.Contains(ItemId);
+}
+
+void ANLA_UE_ProjectCharacter::OpenCircuitPuzzle(ACircuitPuzzleActor* InPuzzle)
+{
+	if (!InPuzzle)
+	{
+		return;
+	}
+
+	ReleaseObject();
+	ActiveCircuitPuzzle = InPuzzle;
+}
+
+void ANLA_UE_ProjectCharacter::CloseCircuitPuzzle()
+{
+	ActiveCircuitPuzzle = nullptr;
+}
+
+void ANLA_UE_ProjectCharacter::HandlePuzzleMoveUp()
+{
+	if (ACircuitPuzzleActor* Puzzle = ActiveCircuitPuzzle.Get())
+	{
+		Puzzle->MoveSelection(-1, 0);
+	}
+}
+
+void ANLA_UE_ProjectCharacter::HandlePuzzleMoveDown()
+{
+	if (ACircuitPuzzleActor* Puzzle = ActiveCircuitPuzzle.Get())
+	{
+		Puzzle->MoveSelection(1, 0);
+	}
+}
+
+void ANLA_UE_ProjectCharacter::HandlePuzzleMoveLeft()
+{
+	if (ACircuitPuzzleActor* Puzzle = ActiveCircuitPuzzle.Get())
+	{
+		Puzzle->MoveSelection(0, -1);
+	}
+}
+
+void ANLA_UE_ProjectCharacter::HandlePuzzleMoveRight()
+{
+	if (ACircuitPuzzleActor* Puzzle = ActiveCircuitPuzzle.Get())
+	{
+		Puzzle->MoveSelection(0, 1);
+	}
+}
+
+void ANLA_UE_ProjectCharacter::HandlePuzzleRotate()
+{
+	if (ACircuitPuzzleActor* Puzzle = ActiveCircuitPuzzle.Get())
+	{
+		Puzzle->RotateSelectedTile();
+	}
+}
+
+void ANLA_UE_ProjectCharacter::HandlePuzzleClose()
+{
+	if (IsInCircuitPuzzle())
+	{
+		CloseCircuitPuzzle();
+	}
 }
