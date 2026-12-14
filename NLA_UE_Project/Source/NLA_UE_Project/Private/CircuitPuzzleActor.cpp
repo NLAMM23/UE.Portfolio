@@ -4,6 +4,8 @@
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "UObject/ConstructorHelpers.h"
+#include "Engine/StaticMesh.h"
 #include "PuzzleDoorActor.h"
 #include "NLA_UE_ProjectCharacter.h"
 #include "InteractHUD.h"
@@ -18,6 +20,18 @@ ACircuitPuzzleActor::ACircuitPuzzleActor()
 	PanelMeshComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PanelMeshComp"));
 	PanelMeshComp->SetupAttachment(SceneRoot);
 
+	// Default mesh (Details panel မှာ နောက်မှ လဲလို့ရတယ်)
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (CubeMesh.Succeeded())
+	{
+		PanelMeshComp->SetStaticMesh(CubeMesh.Object);
+		PanelMeshComp->SetRelativeScale3D(FVector(0.15f, 0.15f, 1.0f));
+	}
+
+	// Line trace (Visibility) မိအောင် Collision သတ်မှတ်
+	PanelMeshComp->SetCollisionProfileName(TEXT("BlockAll"));
+	PanelMeshComp->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+
 	InitializeDefaultTiles();
 }
 
@@ -25,32 +39,38 @@ void ACircuitPuzzleActor::InitializeDefaultTiles()
 {
 	Tiles.SetNum(GridSize * GridSize);
 
-	// Default 3x3 layout (0..8):
+	// Default 3x3 layout (0..8) - ရောထားတဲ့ အနေအထား (စစချင်း မပြီးသေးပါ)
 	// Row 0: [0] Corner  [1] Straight [2] Corner
 	// Row 1: [3] Straight[4] Corner   [5] Straight
 	// Row 2: [6] Corner  [7] Straight [8] Corner
-	Tiles[0].TileType = ECircuitTileType::Corner;   Tiles[0].RotationSteps = 1;
-	Tiles[1].TileType = ECircuitTileType::Straight; Tiles[1].RotationSteps = 1;
-	Tiles[2].TileType = ECircuitTileType::Corner;   Tiles[2].RotationSteps = 2;
+	//
+	// အဖြေ (Top path)   : 3(rot0) -> 0(rot1) -> 1(rot1) -> 2(rot2) -> 5(rot0)
+	// အဖြေ (Bottom path): 3(rot0) -> 6(rot0) -> 7(rot1) -> 8(rot3) -> 5(rot0)
+	Tiles[0].TileType = ECircuitTileType::Corner;   Tiles[0].RotationSteps = 0;
+	Tiles[1].TileType = ECircuitTileType::Straight; Tiles[1].RotationSteps = 0;
+	Tiles[2].TileType = ECircuitTileType::Corner;   Tiles[2].RotationSteps = 0;
 
-	Tiles[3].TileType = ECircuitTileType::Straight; Tiles[3].RotationSteps = 0; // Start (Left-Mid)
+	Tiles[3].TileType = ECircuitTileType::Straight; Tiles[3].RotationSteps = 1; // Start (Left-Mid)
 	Tiles[4].TileType = ECircuitTileType::Corner;   Tiles[4].RotationSteps = 0; // Center
-	Tiles[5].TileType = ECircuitTileType::Straight; Tiles[5].RotationSteps = 0; // End (Right-Mid)
+	Tiles[5].TileType = ECircuitTileType::Straight; Tiles[5].RotationSteps = 1; // End (Right-Mid)
 
-	Tiles[6].TileType = ECircuitTileType::Corner;   Tiles[6].RotationSteps = 0;
-	Tiles[7].TileType = ECircuitTileType::Straight; Tiles[7].RotationSteps = 1;
-	Tiles[8].TileType = ECircuitTileType::Corner;   Tiles[8].RotationSteps = 3;
+	Tiles[6].TileType = ECircuitTileType::Corner;   Tiles[6].RotationSteps = 2;
+	Tiles[7].TileType = ECircuitTileType::Straight; Tiles[7].RotationSteps = 0;
+	Tiles[8].TileType = ECircuitTileType::Corner;   Tiles[8].RotationSteps = 0;
 }
 
 void ACircuitPuzzleActor::BeginPlay()
 {
 	Super::BeginPlay();
 
+	bIsSolved = false;
+
+	// Level ထဲမှာ သိမ်းထားတဲ့ Tiles အဟောင်းကို အမြဲ အစားထိုးမယ်
 	if (InitialTiles.Num() == GridSize * GridSize)
 	{
 		Tiles = InitialTiles;
 	}
-	else if (Tiles.Num() != GridSize * GridSize)
+	else
 	{
 		InitializeDefaultTiles();
 	}
@@ -60,7 +80,8 @@ void ACircuitPuzzleActor::BeginPlay()
 	StartTileIndex = FMath::Clamp(StartTileIndex, 0, GridSize * GridSize - 1);
 	EndTileIndex = FMath::Clamp(EndTileIndex, 0, GridSize * GridSize - 1);
 
-	EvaluateCircuitPath();
+	// Power အရောင်ပဲ တွက်မယ်၊ ဂိမ်းစစချင်း Solved မလုပ်ဘူး
+	EvaluateCircuitPath(false);
 }
 
 bool ACircuitPuzzleActor::CanInteract_Implementation() const
@@ -88,7 +109,9 @@ void ACircuitPuzzleActor::Interact_Implementation(AActor* Interactor)
 
 	CurrentUser = PlayerChar;
 	PlayerChar->OpenCircuitPuzzle(this);
-	EvaluateCircuitPath();
+
+	// Puzzle ဖွင့်ရုံနဲ့ မပြီးစေရန် (လှည့်မှသာ ပြီးမယ်)
+	EvaluateCircuitPath(false);
 }
 
 void ACircuitPuzzleActor::MoveSelection(int32 DeltaRow, int32 DeltaCol)
@@ -116,10 +139,10 @@ void ACircuitPuzzleActor::RotateSelectedTile()
 	}
 
 	Tiles[Index].RotationSteps = (Tiles[Index].RotationSteps + 1) % 4;
-	EvaluateCircuitPath();
+	EvaluateCircuitPath(true);
 }
 
-void ACircuitPuzzleActor::EvaluateCircuitPath()
+void ACircuitPuzzleActor::EvaluateCircuitPath(bool bAllowSolve)
 {
 	const int32 TotalCount = GridSize * GridSize;
 	if (Tiles.Num() != TotalCount)
@@ -188,7 +211,7 @@ void ACircuitPuzzleActor::EvaluateCircuitPath()
 		}
 	}
 
-	if (!bIsSolved && Tiles.IsValidIndex(EndTileIndex) && Tiles[EndTileIndex].bPowered)
+	if (bAllowSolve && !bIsSolved && Tiles.IsValidIndex(EndTileIndex) && Tiles[EndTileIndex].bPowered)
 	{
 		OnPuzzleSolved();
 	}

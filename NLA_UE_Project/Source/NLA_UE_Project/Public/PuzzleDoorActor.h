@@ -9,6 +9,7 @@
 
 class USceneComponent;
 class UStaticMeshComponent;
+class AActor;
 
 UCLASS()
 class NLA_UE_PROJECT_API APuzzleDoorActor : public AActor, public IInteractInterface
@@ -20,16 +21,16 @@ public:
 
 	virtual void Tick(float DeltaTime) override;
 
-	// IInteractInterface 実装
+	// IInteractInterface ကို အကောင်အထည်ဖော်ခြင်း
 	virtual bool CanInteract_Implementation() const override;
 	virtual FText GetInteractText_Implementation() const override;
 	virtual void Interact_Implementation(AActor* Interactor) override;
 
-	// Puzzle 進捗を増やす（Circuit Puzzle 完了時に呼び出す）
+	// Puzzle ပြီးမြောက်မှု အရေအတွက်ကို တိုးမြှင့်ရန် (Circuit Puzzle ပြီးသွားချိန် ခေါ်ယူရန်)
 	UFUNCTION(BlueprintCallable, Category = "PuzzleDoor")
 	void AddSolvedPuzzleCount(int32 Amount = 1);
 
-	// 外部から直接ドアを開ける
+	// ပြင်ပမှ တံခါးကို တိုက်ရိုက်ဖွင့်ရန်
 	UFUNCTION(BlueprintCallable, Category = "PuzzleDoor")
 	void OpenDoor();
 
@@ -42,34 +43,42 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	UStaticMeshComponent* DoorMeshComp;
 
-	// 解く必要がある Puzzle / Switch の数（0 なら数条件なし）
+	// ဖြေရှင်းရန် လိုအပ်သော Puzzle / Switch အရေအတွက် (၀ ဖြစ်ပါက အရေအတွက် သတ်မှတ်ချက် မရှိပါ)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PuzzleDoor")
 	int32 RequiredPuzzleCount = 1;
 
-	// 現在の解除済み Puzzle / Switch 数
+	// လက်ရှိ ဖြေရှင်းပြီးသော Puzzle / Switch အရေအတွက်
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "PuzzleDoor")
 	int32 CurrentSolvedPuzzleCount = 0;
 
-	// 合わせて必要な Item ID（不要なら NAME_None）
+	// ပူးတွဲလိုအပ်သော Item ID (မလိုအပ်ပါက NAME_None ထားပါ)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PuzzleDoor")
 	FName RequiredItemId = NAME_None;
 
-	// ドアが開いたときの相対移動量（スライド・押し開き用）
+	// တံခါးပွင့်ချိန် ပြသမည့် Camera Actor
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door Settings")
+	AActor* TargetCamera = nullptr;
+
+	// Camera ကို ဆက်လက်ပြသထားမည့် ကြာချိန် (စက္ကန့်)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Door Settings")
+	float CameraHoldTime = 3.0f;
+
+	// တံခါးပွင့်သွားချိန် ရွေ့လျားမည့် Relative Location (ဆွဲဖွင့်/တွန်းဖွင့်ရန်)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PuzzleDoor|Motion")
 	FVector OpenOffset = FVector(0.0f, 150.0f, 0.0f);
 
-	// ドアが開いたときの相対回転（蝶番回転用）
+	// တံခါးပွင့်သွားချိန် လှည့်မည့် Relative Rotation (ပတ္တာလှည့်ဖွင့်ရန်)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PuzzleDoor|Motion")
 	FRotator OpenRotationOffset = FRotator(0.0f, 90.0f, 0.0f);
 
-	// 回転を使うか、移動を使うか
+	// လှည့်ဖွင့်ခြင်းကို သုံးမလား၊ ရွေ့ဖွင့်ခြင်းကို သုံးမလား
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PuzzleDoor|Motion")
 	bool bUseRotationToOpen = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PuzzleDoor|Motion")
 	float OpenSpeed = 3.0f;
 
-	// HUD 表示用テキスト
+	// HUD တွင် ပြသမည့် စာသားများ
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PuzzleDoor|UI")
 	FText InteractPromptText = FText::FromString(TEXT("扉を開ける"));
 
@@ -91,4 +100,5 @@ private:
 
 	bool ArePuzzleConditionsMet(const class ANLA_UE_ProjectCharacter* PlayerChar) const;
 	void ShowHUDMessage(AActor* Interactor, const FString& Message, float Duration = 2.5f) const;
+	void ShowCamera();
 };

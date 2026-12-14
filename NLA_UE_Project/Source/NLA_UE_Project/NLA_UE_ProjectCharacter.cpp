@@ -32,7 +32,7 @@ ANLA_UE_ProjectCharacter::ANLA_UE_ProjectCharacter()
 	FirstPersonMesh->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::FirstPerson;
 	FirstPersonMesh->SetCollisionProfileName(FName("NoCollision"));
 
-	// First-person Camera ဖန်တီးခြင်း
+	// First-person Camera Component ဖန်တီးခြင်း
 	FirstPersonCameraComponent = CreateDefaultSubobject<UCameraComponent>(TEXT("First Person Camera"));
 	FirstPersonCameraComponent->SetupAttachment(FirstPersonMesh, FName("head"));
 	FirstPersonCameraComponent->SetRelativeLocationAndRotation(FVector(-2.8f, 5.89f, 0.0f), FRotator(0.0f, 90.0f, -90.0f));
@@ -122,7 +122,7 @@ void ANLA_UE_ProjectCharacter::SetupPlayerInputComponent(UInputComponent* Player
 		UE_LOG(LogNLA_UE_Project, Error, TEXT("'%s' Failed to find an Enhanced Input Component!"), *GetNameSafe(this));
 	}
 
-	// Circuit Puzzle 操作用 Key Bindings
+	// Circuit Puzzle ထိန်းချုပ်ရန် Key Binding များ
 	PlayerInputComponent->BindKey(EKeys::W, IE_Pressed, this, &ANLA_UE_ProjectCharacter::HandlePuzzleMoveUp);
 	PlayerInputComponent->BindKey(EKeys::Up, IE_Pressed, this, &ANLA_UE_ProjectCharacter::HandlePuzzleMoveUp);
 
@@ -472,5 +472,37 @@ void ANLA_UE_ProjectCharacter::HandlePuzzleClose()
 	if (IsInCircuitPuzzle())
 	{
 		CloseCircuitPuzzle();
+	}
+}
+
+void ANLA_UE_ProjectCharacter::TriggerEscapeVictory(const FString& InVictoryMessage, float BannerDuration, bool bDisablePlayerInput)
+{
+	if (bEscapeEnded)
+	{
+		return;
+	}
+
+	// အချိန်ကုန်သွားပြီးသားဆိုရင် Victory မဖြစ်စေပါ
+	if (bUseEscapeTimer && RemainingEscapeTime <= 0.0f)
+	{
+		return;
+	}
+
+	bEscapeEnded = true;
+	bUseEscapeTimer = false;
+	ActiveCircuitPuzzle = nullptr;
+	ReleaseObject();
+
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		if (bDisablePlayerInput)
+		{
+			DisableInput(PC);
+		}
+
+		if (AInteractHUD* HUD = Cast<AInteractHUD>(PC->GetHUD()))
+		{
+			HUD->ShowBannerMessage(InVictoryMessage, BannerDuration);
+		}
 	}
 }

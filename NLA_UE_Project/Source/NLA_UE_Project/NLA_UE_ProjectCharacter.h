@@ -102,6 +102,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Escape")
 	bool IsEscapeEnded() const { return bEscapeEnded; }
 
+	// အချိန်မကုန်ခင် ထွက်ပြေးနိုင်သည့်အခါ Timer ရပ်တန့်ပြီး Victory လုပ်ဆောင်ရန်
+	UFUNCTION(BlueprintCallable, Category = "Escape")
+	void TriggerEscapeVictory(const FString& InVictoryMessage, float BannerDuration = 5.0f, bool bDisablePlayerInput = true);
+
 protected:
 
 	// ရွေ့လျားမှု Input Handler

@@ -106,7 +106,7 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	UStaticMeshComponent* PanelMeshComp;
 
-	// Fixed 3x3 grid (9 tiles)
+	// Fixed 3x3 grid (9 tiles). 9 ခု ထည့်ထားရင် ဒီ layout ကို သုံးမယ်၊ မထည့်ရင် Default (ရောထားတဲ့) layout ကို သုံးမယ်
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Circuit|Setup")
 	TArray<FCircuitTile> InitialTiles;
 
@@ -141,7 +141,10 @@ private:
 	TWeakObjectPtr<class ANLA_UE_ProjectCharacter> CurrentUser;
 
 	void InitializeDefaultTiles();
-	void EvaluateCircuitPath();
+
+	// bAllowSolve = false ဆိုရင် Power အရောင်ပဲ တွက်မယ်၊ Solved မလုပ်ဘူး
+	void EvaluateCircuitPath(bool bAllowSolve = true);
+
 	void OnPuzzleSolved();
 	void NotifyHUD(const FString& Message, float Duration = 2.5f) const;
 };

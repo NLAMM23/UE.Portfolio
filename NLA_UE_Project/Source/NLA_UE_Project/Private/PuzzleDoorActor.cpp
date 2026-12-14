@@ -4,6 +4,9 @@
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/Pawn.h"
+#include "Kismet/GameplayStatics.h"
+#include "TimerManager.h"
 #include "NLA_UE_ProjectCharacter.h"
 #include "InteractHUD.h"
 
@@ -105,6 +108,8 @@ void APuzzleDoorActor::OpenDoor()
 		TargetLocation = ClosedLocation + OpenOffset;
 		TargetRotation = ClosedRotation + OpenRotationOffset;
 	}
+
+	ShowCamera();
 }
 
 bool APuzzleDoorActor::ArePuzzleConditionsMet(const ANLA_UE_ProjectCharacter* PlayerChar) const
@@ -143,4 +148,38 @@ void APuzzleDoorActor::ShowHUDMessage(AActor* Interactor, const FString& Message
 	{
 		HUD->ShowBannerMessage(Message, Duration);
 	}
+}
+
+void APuzzleDoorActor::ShowCamera()
+{
+	APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+	if (!PC || !TargetCamera)
+	{
+		return;
+	}
+
+	// Player ၏ Input ကို ခေတ္တပိတ်ခြင်း
+	if (APawn* Pawn = PC->GetPawn())
+	{
+		Pawn->DisableInput(PC);
+	}
+
+	PC->SetViewTargetWithBlend(TargetCamera, 1.5f);
+
+	TWeakObjectPtr<APlayerController> WeakPC(PC);
+	FTimerHandle CameraTimerHandle;
+	GetWorldTimerManager().SetTimer(CameraTimerHandle, [WeakPC]()
+		{
+			if (WeakPC.IsValid())
+			{
+				APlayerController* ValidPC = WeakPC.Get();
+
+				if (APawn* Pawn = ValidPC->GetPawn())
+				{
+					ValidPC->SetViewTargetWithBlend(Pawn, 1.0f);
+					// Input ကို ပြန်ဖွင့်ပေးခြင်း
+					Pawn->EnableInput(ValidPC);
+				}
+			}
+		}, CameraHoldTime, false);
 }
